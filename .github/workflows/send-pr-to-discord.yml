@@ -43,22 +43,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Set vars
         id: vars
+        # PR text is attacker-controlled: pass it through env, never ${{ }} inside run.
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          prLink=$(echo "${{github.repository}} PR #${{ github.event.pull_request.number }}" | sed s/"DEMGroup\/"//)
+          repoName="${REPO#DEMGroup/}"
           descTitle="Description:"
 
-          if (${{ github.event.pull_request.body == '' }}); then
+          if [ -z "$PR_BODY" ]; then
             descTitle=""
-            descBody=""
           else
-            echo  "descBody<<EOF"  >> $GITHUB_ENV
-            echo -e "${{github.event.pull_request.body}}" >> $GITHUB_ENV
-            echo "EOF" >> $GITHUB_ENV
+            # A random delimiter stops a body line from closing the block and writing other env vars.
+            delimiter="EOF_$(dd if=/dev/urandom bs=15 count=1 status=none | base64 | tr -dc 'A-Za-z0-9')"
+            {
+              echo "descBody<<$delimiter"
+              printf '%s\n' "$PR_BODY"
+              echo "$delimiter"
+            } >> "$GITHUB_ENV"
           fi
-          echo "botName=$(echo "${{github.repository}} PR Hook Bot" | sed 's/DEMGroup\///g')" >> $GITHUB_OUTPUT
-          echo "prTitle=${{ github.event.pull_request.title }}" >> $GITHUB_OUTPUT
-          echo "descriptionLabel=$descTitle" >> $GITHUB_OUTPUT
-          echo "prLink=$prLink" >> $GITHUB_OUTPUT
+          {
+            echo "botName=$repoName PR Hook Bot"
+            printf 'prTitle=%s\n' "${PR_TITLE//$'\n'/ }"
+            echo "descriptionLabel=$descTitle"
+            echo "prLink=$repoName PR #$PR_NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Discord Webhook Action
         uses: tsickert/discord-webhook@v5.3.0
